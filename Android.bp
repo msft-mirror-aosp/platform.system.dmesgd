@@ -19,6 +19,32 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
+// --- Production Rust targets ---
+
+rust_library {
+    name: "libdmesg_parser",
+    crate_name: "dmesg_parser",
+    host_supported: true,
+    srcs: ["dmesg_parser.rs"],
+    rustlibs: [
+        "libregex",
+    ],
+}
+
+// Pure Rust host-side unit GTest (runs continuously in presubmits)
+rust_test {
+    name: "dmesg_parser_test_rust",
+    host_supported: true,
+    srcs: ["dmesg_parser_test.rs"],
+    rustlibs: [
+        "libdmesg_parser",
+    ],
+    test_suites: ["general-tests"],
+    auto_gen_config: true,
+}
+
+// --- Legacy C++ Gated Production Targets ---
+
 cc_defaults {
     name: "dmesgd_defaults",
     cflags: [
@@ -29,17 +55,17 @@ cc_defaults {
         "-Wno-unused-function",
         "-Wno-nullability-completeness",
     ],
-
     optimize_for_size: true,
 }
 
+// Platform C++ dmesgd daemon binary (enabled when backend is cpp)
 cc_binary {
     name: "dmesgd",
+    defaults: ["dmesgd_defaults"],
     srcs: [
         "dmesgd.cpp",
         "dmesg_parser.cpp",
     ],
-    defaults: ["dmesgd_defaults"],
     shared_libs: [
         "libbase",
         "libevent",
@@ -48,14 +74,39 @@ cc_binary {
         "libutils",
     ],
     init_rc: ["dmesgd.rc"],
+    enabled: select(release_flag("RELEASE_DMESGD_RUST_BACKEND"), {
+        true: false,
+        default: true,
+    }),
 }
 
+// Platform Rust dmesgd daemon binary (enabled when backend is rust)
+rust_binary {
+    name: "dmesgd_rust",
+    stem: "dmesgd",
+    srcs: ["dmesgd.rs"],
+    rustlibs: [
+        "libanyhow",
+        "libdmesg_parser",
+        "libdropbox_rs",
+        "liblog_rust",
+        "librustutils",
+        "libandroid_logger",
+    ],
+    init_rc: ["dmesgd.rc"],
+    enabled: select(release_flag("RELEASE_DMESGD_RUST_BACKEND"), {
+        true: true,
+        default: false,
+    }),
+}
+
+// Platform C++ parser unit GTest (always tests C++ parser)
 cc_test {
     name: "dmesg_parser_test",
     defaults: ["dmesgd_defaults"],
     require_root: false,
     srcs: [
-        "dmesg_parser.cpp",
         "dmesg_parser_test.cpp",
+        "dmesg_parser.cpp",
     ],
 }
